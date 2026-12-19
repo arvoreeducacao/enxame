@@ -62,6 +62,8 @@ let granted: { systemId: string; name: string }[] = [
   { systemId: 'reading', name: 'Plataforma da Árvore' },
 ]
 let revokeTasks: AccessTaskState[] = []
+const techBotAsks: { email: string; githubLogin: string | null }[] = []
+let techBotSystems: { system: string; state: 'has_access' | 'not_checked' | 'revoked' }[] = []
 const revocationApprovals: { personId: string; approvedBy: string }[] = []
 
 describe.skipIf(!testDatabaseUrl)('offboarding flow', () => {
@@ -152,6 +154,16 @@ describe.skipIf(!testDatabaseUrl)('offboarding flow', () => {
           revocationApprovals.push({ personId, approvedBy })
           return { done: 0, failed: 0 }
         },
+      },
+      techBot: {
+        bot: {
+          ask: async (target) => {
+            techBotAsks.push(target)
+            return `thread-${techBotAsks.length}`
+          },
+          result: async () => ({ audited: true, systems: techBotSystems, manual: [] }),
+        },
+        githubLogin: async () => 'lara-dev',
       },
       timeZone: 'America/Sao_Paulo',
     })
@@ -338,6 +350,10 @@ describe.skipIf(!testDatabaseUrl)('offboarding flow', () => {
     expect((await stepsOf(id)).end).toMatchObject({ status: 'waiting' })
     expect((await core.getPerson(people.analyst))?.status).toBe('active')
 
+    techBotSystems = [
+      { system: 'GitHub', state: 'has_access' },
+      { system: 'Pritunl', state: 'not_checked' },
+    ]
     revokeTasks = [
       { systemId: 'github', action: 'revoke', state: 'open', error: null },
       { systemId: 'reading', action: 'revoke', state: 'error', error: 'A plataforma recusou a conta' },
@@ -353,8 +369,9 @@ describe.skipIf(!testDatabaseUrl)('offboarding flow', () => {
     steps = await stepsOf(id)
     expect(steps.end).toMatchObject({
       status: 'waiting',
-      note: 'Vínculo encerrado. Falta revogar: Repositório de código, Plataforma da Árvore (A plataforma recusou a conta).',
+      note: 'Vínculo encerrado. Falta revogar: Repositório de código, Plataforma da Árvore (A plataforma recusou a conta). No bot de saída da engenharia, falta revogar: GitHub. A aprovação é no #offboarding-tech. O bot não conseguiu conferir: Pritunl.',
     })
+    expect(techBotAsks).toEqual([{ email: 'lara@example.com', githubLogin: 'lara-dev' }])
     expect(steps.severance).toMatchObject({ status: 'awaiting_approval', output: { payBy: '2027-02-08' } })
 
     granted = []
@@ -362,12 +379,26 @@ describe.skipIf(!testDatabaseUrl)('offboarding flow', () => {
     await flows.engine.tick()
     expect((await stepsOf(id)).end).toMatchObject({
       status: 'waiting',
-      note: 'Vínculo encerrado. Falta fechar a revogação em Acessos.',
+      note: 'Vínculo encerrado. Falta fechar a revogação em Acessos. No bot de saída da engenharia, falta revogar: GitHub. A aprovação é no #offboarding-tech. O bot não conseguiu conferir: Pritunl.',
     })
     revokeTasks = []
     clock = new Date('2027-01-29T23:30:00Z')
     await flows.engine.tick()
-    expect((await stepsOf(id)).end).toMatchObject({ status: 'done' })
+    expect((await stepsOf(id)).end).toMatchObject({
+      status: 'waiting',
+      note: 'Vínculo encerrado e os acessos da Colmeia revogados. No bot de saída da engenharia, falta revogar: GitHub. A aprovação é no #offboarding-tech. O bot não conseguiu conferir: Pritunl.',
+    })
+    techBotSystems = [
+      { system: 'GitHub', state: 'revoked' },
+      { system: 'Pritunl', state: 'not_checked' },
+    ]
+    clock = new Date('2027-01-30T00:30:00Z')
+    await flows.engine.tick()
+    expect((await stepsOf(id)).end).toMatchObject({
+      status: 'done',
+      output: { techBotThread: 'thread-1', techBot: techBotSystems },
+    })
+    expect(techBotAsks).toHaveLength(1)
     expect(
       (await call(people.manager, 'POST', `/api/flows/requests/${id}/steps/severance/approve`)).status,
     ).toBe(403)

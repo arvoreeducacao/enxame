@@ -81,6 +81,17 @@ export const messages = {
     },
     reasonWithPeople: 'O motivo da saída fica com Gente.',
     closed: 'Este desligamento está {status}.',
+    techBot: {
+      label: 'Sistemas da engenharia, pelo bot de saída',
+      states: {
+        has_access: 'falta revogar',
+        likely: 'provável, falta revogar',
+        not_checked: 'não conferido',
+        clean: 'sem acesso',
+        revoked: 'revogado',
+        failed: 'a revogação falhou',
+      },
+    },
   },
   phases: {
     before: 'Antes do último dia',

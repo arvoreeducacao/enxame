@@ -47,6 +47,7 @@ import { createPostgresOAuthStore } from './mcp/index.js'
 import { createMemoryModule } from './memory/index.js'
 import { createOffboardingModule } from './offboarding/index.js'
 import { offboardingSlack } from './offboarding/slack.js'
+import { createSlackTechBot, loadTechBotConfig } from './offboarding/tech-bot.js'
 import { createOrgModule } from './org/module.js'
 import { createPeopleImportRoutes, localDay } from './people-import/routes.js'
 import { createPoliciesModule } from './policies/index.js'
@@ -299,6 +300,7 @@ const access = createAccessModule({
   readings: accounts.readings,
   executors: accounts.executors,
 })
+const techBotConfig = loadTechBotConfig()
 const offboarding = createOffboardingModule({
   roles: { holders: (role) => sessions.holders(role) },
   engine: flows.engine,
@@ -307,6 +309,19 @@ const offboarding = createOffboardingModule({
   actions: new AgentActionLog(pool),
   calendar,
   access,
+  techBot: techBotConfig
+    ? {
+        bot: createSlackTechBot(techBotConfig),
+        async githubLogin(person) {
+          const everyone = await core.listPeople()
+          const people = everyone.some((item) => item.id === person.id) ? everyone : [...everyone, person]
+          const logins = accounts.readings
+            .accountsOf('github', people, person.id)
+            .flatMap((account) => (account.login ? [account.login] : []))
+          return logins.length === 1 ? (logins[0] ?? null) : null
+        },
+      }
+    : undefined,
   timeZone: process.env.TIME_ZONE || undefined,
   maxWorkedNoticeDays: Number(process.env.OFFBOARDING_MAX_WORKED_NOTICE_DAYS) || undefined,
 })

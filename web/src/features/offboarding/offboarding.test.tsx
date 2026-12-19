@@ -210,6 +210,28 @@ describe('offboarding page', () => {
     expect(html).not.toContain('admissão')
   })
 
+  it('lists the tech bot result per system under the end of the contract', () => {
+    const waiting = severanceStep('waiting', 'Vínculo encerrado.')
+    const end = {
+      ...waiting,
+      definition: { ...waiting.definition, action: 'end_contract' },
+      output: {
+        offboardedOn: '2027-01-29',
+        pending: [],
+        techBot: [
+          { system: 'GitHub', state: 'revoked' },
+          { system: 'Pritunl', state: 'not_checked' },
+        ],
+      },
+    }
+    const html = page(data(end, null))
+    expect(html).toContain('Sistemas da engenharia, pelo bot de saída')
+    expect(html).toContain('<dt>GitHub</dt><dd>revogado</dd>')
+    expect(html).toContain('<dt>Pritunl</dt><dd>não conferido</dd>')
+    const other = page(data({ ...end, definition: { ...end.definition, action: 'send_email' } }, null))
+    expect(other).not.toContain('pelo bot de saída')
+  })
+
   it('registers both routes and the nav slot', () => {
     expect(feature.routes.map((route) => route.path)).toEqual(['offboardings', 'offboardings/:requestId'])
     expect(feature.nav?.[0]?.slot).toBe('offboardings')

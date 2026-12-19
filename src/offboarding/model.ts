@@ -50,9 +50,17 @@ export const severanceOutputSchema = z.object({
   adjust: severanceAdjustSchema.nullable().default(null),
 })
 
+export const techBotSystemSchema = z.object({
+  system: z.string(),
+  state: z.enum(['has_access', 'likely', 'not_checked', 'clean', 'revoked', 'failed']),
+})
+
 export const endOutputSchema = z.object({
   offboardedOn: calendarDate,
   pending: z.array(z.string()),
+  techBotThread: z.string().nullable().default(null),
+  techBotAskedAt: z.string().nullable().default(null),
+  techBot: z.array(techBotSystemSchema).default([]),
 })
 
 export const exitPatchSchema = z

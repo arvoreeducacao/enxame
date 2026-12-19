@@ -49,6 +49,7 @@ import {
   scriptSystem,
 } from './prompts.js'
 import { offboardingStarters } from './starters.js'
+import type { TechBot, TechBotSystem } from './tech-bot.js'
 
 export type AccessTaskState = {
   systemId: string
@@ -67,6 +68,20 @@ export type AccessState = {
 
 export type RoleHolders = { holders(role: 'payroll' | 'people_team'): Promise<string[]> }
 
+export type TechBotAccess = { bot: TechBot; githubLogin(person: Person): Promise<string | null> }
+
+type TechBotStatus = {
+  thread: string | null
+  askedAt: string | null
+  systems: TechBotSystem[]
+  note: string
+  blocking: boolean
+}
+
+const BOT_ASK_AGAIN_MS = 24 * 60 * 60 * 1000
+
+const BOT_PENDING = new Set<TechBotSystem['state']>(['has_access', 'likely', 'failed'])
+
 export type OffboardingDeps = {
   roles?: RoleHolders
   engine: FlowEngine
@@ -75,6 +90,7 @@ export type OffboardingDeps = {
   actions: AgentActionLog
   calendar: Calendar
   access?: AccessState
+  techBot?: TechBotAccess
   timeZone?: string
   maxWorkedNoticeDays?: number
 }
@@ -506,21 +522,37 @@ export class OffboardingService {
       })
     }
     const offboardedOn = person.status === 'offboarded' ? (person.endDate ?? exit.lastDay) : exit.lastDay
+    const bot = await this.techBotStatus(ctx, person)
+    const botOutput = {
+      techBotThread: bot?.thread ?? null,
+      techBotAskedAt: bot?.askedAt ?? null,
+      techBot: bot?.systems ?? [],
+    }
+    const botNote = bot ? ` ${bot.note}` : ''
+    const botWaits = bot?.blocking ?? false
+    const waiting = (note: string, pending: string[]): ActionResult => ({
+      status: 'waiting',
+      note: `${note}${botNote}`,
+      output: endOutputSchema.parse({ offboardedOn, pending, ...botOutput }),
+      wakeAt: new Date(ctx.now.getTime() + HOUR),
+    })
     if (!access) {
+      if (botWaits) return waiting('Vínculo encerrado.', [])
       return {
         status: 'done',
-        note: 'Vínculo encerrado. Confira em Acessos se cada acesso foi revogado.',
-        output: endOutputSchema.parse({ offboardedOn, pending: [] }),
+        note: `Vínculo encerrado. Confira em Acessos se cada acesso foi revogado.${botNote}`,
+        output: endOutputSchema.parse({ offboardedOn, pending: [], ...botOutput }),
       }
     }
     const state = await access.personAccess(person.id)
     const revokes = (await access.openTasksFor(person.id)).filter((task) => task.action === 'revoke')
     const pending = state.granted.map((item) => item.name)
     if (pending.length === 0 && revokes.length === 0) {
+      if (botWaits) return waiting('Vínculo encerrado e os acessos da Colmeia revogados.', [])
       return {
         status: 'done',
-        note: 'Vínculo encerrado e todos os acessos revogados.',
-        output: endOutputSchema.parse({ offboardedOn, pending: [] }),
+        note: `Vínculo encerrado e todos os acessos revogados.${botNote}`,
+        output: endOutputSchema.parse({ offboardedOn, pending: [], ...botOutput }),
       }
     }
     const lines = state.granted.map((item) => {
@@ -529,14 +561,78 @@ export class OffboardingService {
       if (task?.state === 'running') return `${item.name} (revogando agora)`
       return item.name
     })
-    return {
-      status: 'waiting',
-      note: lines.length
+    return waiting(
+      lines.length
         ? `Vínculo encerrado. Falta revogar: ${lines.join(', ')}.`
         : 'Vínculo encerrado. Falta fechar a revogação em Acessos.',
-      output: endOutputSchema.parse({ offboardedOn, pending }),
-      wakeAt: new Date(ctx.now.getTime() + HOUR),
+      pending,
+    )
+  }
+
+  private async techBotStatus(ctx: ActionContext, person: Person): Promise<TechBotStatus | null> {
+    const techBot = this.deps.techBot
+    if (!techBot) return null
+    const before = endOutputSchema.safeParse(ctx.step.output)
+    let thread = before.success ? before.data.techBotThread : null
+    let askedAt = before.success ? before.data.techBotAskedAt : null
+    const kept = before.success ? before.data.techBot : []
+    const stale = askedAt !== null && ctx.now.getTime() - Date.parse(askedAt) >= BOT_ASK_AGAIN_MS
+    if (thread && stale && kept.some((item) => BOT_PENDING.has(item.state))) thread = null
+    const email = person.workEmail?.trim()
+    if (!email) {
+      return {
+        thread,
+        askedAt,
+        systems: kept,
+        note: 'Sem e-mail de trabalho, o bot de saída da engenharia não confere os sistemas dela.',
+        blocking: false,
+      }
     }
+    if (!thread) {
+      try {
+        thread = await techBot.bot.ask({ email, githubLogin: await techBot.githubLogin(person) })
+        askedAt = ctx.now.toISOString()
+      } catch {
+        return {
+          thread: null,
+          askedAt,
+          systems: kept,
+          note: 'Não consegui chamar o bot de saída da engenharia e tento de novo em uma hora.',
+          blocking: true,
+        }
+      }
+    }
+    let systems: TechBotSystem[]
+    try {
+      const result = await techBot.bot.result(thread, email)
+      if (!result.audited) {
+        return {
+          thread,
+          askedAt,
+          systems: kept,
+          note: 'O bot de saída da engenharia está conferindo os sistemas.',
+          blocking: true,
+        }
+      }
+      systems = result.systems
+    } catch {
+      return {
+        thread,
+        askedAt,
+        systems: kept,
+        note: 'Não consegui ler o bot de saída da engenharia e tento de novo em uma hora.',
+        blocking: true,
+      }
+    }
+    const open = systems.filter((item) => BOT_PENDING.has(item.state)).map((item) => item.system)
+    const unchecked = systems.filter((item) => item.state === 'not_checked').map((item) => item.system)
+    const parts = [
+      open.length
+        ? `No bot de saída da engenharia, falta revogar: ${open.join(', ')}. A aprovação é no #offboarding-tech.`
+        : 'O bot de saída da engenharia não acha mais acesso ativo.',
+    ]
+    if (unchecked.length) parts.push(`O bot não conseguiu conferir: ${unchecked.join(', ')}.`)
+    return { thread, askedAt, systems, note: parts.join(' '), blocking: open.length > 0 }
   }
 
   private async prepareSeverance(ctx: ActionContext): Promise<ActionResult> {

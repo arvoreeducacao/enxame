@@ -183,3 +183,7 @@
 .off-batch-detail {
   color: var(--muted);
 }
+
+.of-bot {
+  margin-top: var(--cera-space-2);
+}

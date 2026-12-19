@@ -1,5 +1,6 @@
 import { CaretRight, Check, ExclamationMark, HourglassMedium, Minus } from '@phosphor-icons/react'
 import { Link, useParams } from 'react-router'
+import { z } from 'zod'
 import { interpolate } from '../../i18n/format.js'
 import { useSession } from '../../session/session-context.js'
 import { AiMark } from '../../ui/ai.js'
@@ -64,6 +65,33 @@ const toneIcons = {
   next: HourglassMedium,
 } as const
 
+const techBotOutput = z.object({
+  techBot: z
+    .array(
+      z.object({
+        system: z.string(),
+        state: z.enum(['has_access', 'likely', 'not_checked', 'clean', 'revoked', 'failed']),
+      }),
+    )
+    .default([]),
+})
+
+export function TechBotFacts({ step }: { step: StepView }) {
+  if (step.definition.action !== 'end_contract') return null
+  const parsed = techBotOutput.safeParse(step.output)
+  if (!parsed.success || parsed.data.techBot.length === 0) return null
+  return (
+    <dl className="of-facts of-bot" aria-label={text.techBot.label}>
+      {parsed.data.techBot.map((item) => (
+        <div key={item.system}>
+          <dt>{item.system}</dt>
+          <dd>{text.techBot.states[item.state]}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
 const severanceShown = (step: StepView, details: OffboardingDetails | null): details is OffboardingDetails =>
   details !== null &&
   details.severance.length > 0 &&
@@ -110,6 +138,7 @@ function StepRow({
         <b>{step.definition.name}</b>
         <span className="e-visually-hidden">: {admissionMessages.step.states[tone]}.</span>
         {note ? <small>{note}</small> : null}
+        <TechBotFacts step={step} />
         {handoff ? <HandoffText draft={handoff} /> : null}
         {step.approval && tone !== 'done' && tone !== 'skipped' ? (
           <span className="adm-step-meta">

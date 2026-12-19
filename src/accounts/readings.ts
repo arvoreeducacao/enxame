@@ -104,6 +104,12 @@ export class AccountReadings {
     return this.photoIndex.byEmail.get(email.trim().toLowerCase()) ?? null
   }
 
+  accountsOf(systemId: ReadSystemId, people: readonly MatchedPerson[], personId: string): ExternalAccount[] {
+    const accounts = this.readings.get(systemId)?.accounts
+    if (!accounts) return []
+    return matchAccounts(people, accounts).holders.get(personId) ?? []
+  }
+
   current(): SystemReading[] {
     return readSystemIds.map(
       (systemId) =>

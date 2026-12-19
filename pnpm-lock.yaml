@@ -20,6 +20,9 @@ importers:
       '@aws-sdk/client-kms':
         specifier: 3.1188.0
         version: 3.1188.0
+      '@aws-sdk/client-lambda':
+        specifier: 3.1188.0
+        version: 3.1188.0
       '@aws-sdk/client-s3':
         specifier: 3.1188.0
         version: 3.1188.0
@@ -179,6 +182,10 @@ packages:
 
   '@aws-sdk/client-kms@3.1188.0':
     resolution: {integrity: sha512-Dg4bOdc9AjMP4LxKlP2gNzy4j0FrGtUoTzjfpwYJAHcSxgrFrXY0R4lWXwLbZ8IH3C5OW94dY3or9xro1U7pog==}
+    engines: {node: '>=20.0.0'}
+
+  '@aws-sdk/client-lambda@3.1188.0':
+    resolution: {integrity: sha512-lGhbzWV2twGRhSYUMEh0WbmsLmbPhH2Mxjro42uRlWQPBGbr8yEsY+CAyXjha4x7uspptjdaesiOT2laT0xfCg==}
     engines: {node: '>=20.0.0'}
 
   '@aws-sdk/client-s3@3.1188.0':
@@ -2369,6 +2376,17 @@ snapshots:
       '@smithy/types': 4.21.0
       tslib: 2.9.1
 
+  '@aws-sdk/client-lambda@3.1188.0':
+    dependencies:
+      '@aws-sdk/core': 3.982.1
+      '@aws-sdk/credential-provider-node': 3.973.0
+      '@aws-sdk/types': 3.975.2
+      '@smithy/core': 3.43.2
+      '@smithy/fetch-http-handler': 5.8.1
+      '@smithy/node-http-handler': 4.14.2
+      '@smithy/types': 4.21.0
+      tslib: 2.9.1
+
   '@aws-sdk/client-s3@3.1188.0':
     dependencies:
       '@aws-sdk/checksums': 3.1002.11
@@ -2400,7 +2418,7 @@ snapshots:
       '@aws-sdk/types': 3.975.2
       '@aws-sdk/xml-builder': 3.972.45
       '@aws/lambda-invoke-store': 0.3.0
-      '@smithy/core': 3.43.0
+      '@smithy/core': 3.43.2
       '@smithy/signature-v4': 5.7.6
       '@smithy/types': 4.21.0
       bowser: 2.15.1
@@ -2462,7 +2480,7 @@ snapshots:
 
   '@aws-sdk/credential-provider-node@3.973.0':
     dependencies:
-      '@aws-sdk/core': 3.982.0
+      '@aws-sdk/core': 3.982.1
       '@aws-sdk/credential-provider-env': 3.972.89
       '@aws-sdk/credential-provider-http': 3.973.0
       '@aws-sdk/credential-provider-ini': 3.974.0
@@ -2470,7 +2488,7 @@ snapshots:
       '@aws-sdk/credential-provider-sso': 3.974.0
       '@aws-sdk/credential-provider-web-identity': 3.973.0
       '@aws-sdk/types': 3.975.2
-      '@smithy/core': 3.43.0
+      '@smithy/core': 3.43.2
       '@smithy/credential-provider-imds': 4.6.0
       '@smithy/types': 4.21.0
       tslib: 2.9.1
@@ -3601,13 +3619,13 @@ snapshots:
 
   '@smithy/fetch-http-handler@5.8.1':
     dependencies:
-      '@smithy/core': 3.43.0
+      '@smithy/core': 3.43.2
       '@smithy/types': 4.21.0
       tslib: 2.9.1
 
   '@smithy/node-http-handler@4.14.2':
     dependencies:
-      '@smithy/core': 3.43.0
+      '@smithy/core': 3.43.2
       '@smithy/types': 4.21.0
       tslib: 2.9.1
 

@@ -16,7 +16,7 @@ export function revokeConfigOf(env: NodeJS.ProcessEnv) {
   }
   return {
     systems,
-    awsRoleArn: env.AWS_IDENTITY_WRITE_ROLE_ARN || null,
+    awsDisableFunctionArn: env.AWS_IDENTITY_DISABLE_FUNCTION_ARN || null,
     cloudflareToken: env.CLOUDFLARE_MEMBERS_WRITE_TOKEN || null,
   }
 }

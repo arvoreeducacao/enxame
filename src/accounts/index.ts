@@ -15,9 +15,9 @@ import { createMetabaseReader } from './metabase.js'
 import { createPhotoRoutes, type PhotoPeople } from './photos.js'
 import { createPostHogReader } from './posthog.js'
 import { AccountReadings } from './readings.js'
-import { createSentryReader } from './sentry.js'
 import { awsRemover, cloudflareRemover, githubRemover, googleRemover, hubspotRemover } from './removers.js'
 import { type AccountRemover, createAccountRevoker, type RevokerPeople } from './revoker.js'
+import { createSentryReader } from './sentry.js'
 import { createSlackReader } from './slack.js'
 import type { AccountReader } from './types.js'
 
@@ -53,16 +53,16 @@ export function readersOf(config: AccountsConfig, fetcher: typeof fetch = fetch)
 
 export function removersOf(config: AccountsConfig, fetcher: typeof fetch = fetch): AccountRemover[] {
   const removers: AccountRemover[] = []
-  const { systems, awsRoleArn, cloudflareToken } = config.revoke
+  const { systems, awsDisableFunctionArn, cloudflareToken } = config.revoke
   for (const system of systems) {
     if (system === 'google' && config.google) removers.push(googleRemover(config.google, fetcher))
     if (system === 'github' && config.github) removers.push(githubRemover(config.github, fetcher))
-    if (system === 'aws' && config.aws && awsRoleArn)
+    if (system === 'aws' && config.aws && awsDisableFunctionArn)
       removers.push(
         awsRemover({
           identityStoreId: config.aws.identityStoreId,
           region: config.aws.region,
-          roleArn: awsRoleArn,
+          disableFunctionArn: awsDisableFunctionArn,
           readRoleArn: config.aws.roleArn,
         }),
       )

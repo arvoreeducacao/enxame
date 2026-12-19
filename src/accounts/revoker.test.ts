@@ -1,5 +1,5 @@
 import { generateKeyPairSync } from 'node:crypto'
-import type { UpdateUserCommand } from '@aws-sdk/client-identitystore'
+import type { InvokeCommand } from '@aws-sdk/client-lambda'
 import { describe, expect, it } from 'vitest'
 import { ExecutorFailure } from '../access/ports.js'
 import { person } from '../access/testing.js'
@@ -152,31 +152,40 @@ describe('removers', () => {
     expect(await remover.remove(account('10', []))).toBe('absent')
   })
 
-  it('disables the aws user and maps the refusals', async () => {
-    const sent: UpdateUserCommand[] = []
+  it('asks the disable function for the aws user and sends nothing but its id', async () => {
+    const sent: InvokeCommand[] = []
+    const reply = (body: unknown) => ({ Payload: new TextEncoder().encode(JSON.stringify(body)) })
     const write = {
-      send: async (command: UpdateUserCommand) => {
+      send: async (command: InvokeCommand) => {
         sent.push(command)
-        if (command.input.UserId === 'gone')
-          throw Object.assign(new Error('x'), { name: 'ResourceNotFoundException' })
-        if (command.input.UserId === 'denied')
-          throw Object.assign(new Error('x'), { name: 'AccessDeniedException' })
-        return {}
+        const { userId } = JSON.parse(new TextDecoder().decode(command.input.Payload as Uint8Array))
+        if (userId === 'gone') return reply({ status: 'absent' })
+        if (userId === 'admin') return reply({ status: 'refused' })
+        if (userId === 'crash') return { FunctionError: 'Unhandled', Payload: new Uint8Array() }
+        if (userId === 'denied') throw Object.assign(new Error('x'), { name: 'AccessDeniedException' })
+        return reply({ status: 'removed' })
       },
     }
     const remover = awsRemover(
-      { identityStoreId: 'd-1', region: 'us-east-2', roleArn: 'arn:aws:iam::0:role/w', readRoleArn: null },
+      {
+        identityStoreId: 'd-1',
+        region: 'us-east-2',
+        disableFunctionArn: 'arn:aws:lambda:us-east-2:0:function:disable',
+        readRoleArn: null,
+      },
       { read: { send: async () => ({ Users: [] }) } as never, write: write as never },
     )
     expect(await remover.remove(account('u1', []))).toBe('removed')
-    expect(sent[0]?.input).toEqual({
-      IdentityStoreId: 'd-1',
-      UserId: 'u1',
-      Operations: [{ AttributePath: 'userStatus', AttributeValue: 'DISABLED' }],
+    expect(sent[0]?.input.FunctionName).toBe('arn:aws:lambda:us-east-2:0:function:disable')
+    expect(JSON.parse(new TextDecoder().decode(sent[0]?.input.Payload as Uint8Array))).toEqual({
+      userId: 'u1',
     })
     expect(await remover.remove(account('gone', []))).toBe('absent')
-    const failure = await remover.remove(account('denied', [])).catch((error: unknown) => error)
-    expect((failure as ExecutorFailure).code).toBe('key_refused')
+    const codeOf = async (id: string) =>
+      ((await remover.remove(account(id, [])).catch((error: unknown) => error)) as ExecutorFailure).code
+    expect(await codeOf('admin')).toBe('protected_account')
+    expect(await codeOf('crash')).toBe('remove_failed')
+    expect(await codeOf('denied')).toBe('key_refused')
   })
 
   it('removes the cloudflare member with the write token, not the reading one', async () => {
@@ -231,7 +240,7 @@ describe('revoke config', () => {
       ACCESS_REVOKE_SYSTEMS: 'aws,cloudflare',
       AWS_IDENTITY_STORE_ID: 'd-1',
       AWS_IDENTITY_REGION: 'us-east-2',
-      AWS_IDENTITY_WRITE_ROLE_ARN: 'arn:aws:iam::0:role/w',
+      AWS_IDENTITY_DISABLE_FUNCTION_ARN: 'arn:aws:lambda:us-east-2:0:function:disable',
       CLOUDFLARE_ACCOUNT_ID: 'acc',
       CLOUDFLARE_API_TOKEN: 'read-1',
       CLOUDFLARE_MEMBERS_WRITE_TOKEN: 'write-1',

@@ -1,7 +1,8 @@
-import { IdentitystoreClient, UpdateUserCommand } from '@aws-sdk/client-identitystore'
+import type { IdentitystoreClient } from '@aws-sdk/client-identitystore'
+import { InvokeCommand, LambdaClient } from '@aws-sdk/client-lambda'
 import { ExecutorFailure } from '../access/ports.js'
 import { serviceAccountTokens } from '../recruiting/channels/google.js'
-import { assumedRole, createAwsReader } from './aws.js'
+import { createAwsReader } from './aws.js'
 import { type CloudflareReaderConfig, createCloudflareReader } from './cloudflare.js'
 import {
   createGitHubReader,
@@ -78,45 +79,50 @@ export function githubRemover(
 export type AwsWriteConfig = {
   identityStoreId: string
   region: string
-  roleArn: string
+  disableFunctionArn: string
   readRoleArn: string | null
 }
+
+const functionRegion = (arn: string) => arn.split(':')[3] ?? ''
 
 export function awsRemover(
   config: AwsWriteConfig,
   clients: {
     read?: Pick<IdentitystoreClient, 'send'>
-    write?: Pick<IdentitystoreClient, 'send'>
+    write?: Pick<LambdaClient, 'send'>
   } = {},
 ): AccountRemover {
-  const write =
-    clients.write ??
-    new IdentitystoreClient({
-      region: config.region,
-      credentials: assumedRole(config.roleArn, config.region),
-    })
+  const write = clients.write ?? new LambdaClient({ region: functionRegion(config.disableFunctionArn) })
   return {
     reader: createAwsReader(
       { identityStoreId: config.identityStoreId, region: config.region, roleArn: config.readRoleArn },
       clients.read,
     ),
     async remove(account) {
+      let status: unknown
       try {
-        await write.send(
-          new UpdateUserCommand({
-            IdentityStoreId: config.identityStoreId,
-            UserId: account.id,
-            Operations: [{ AttributePath: 'userStatus', AttributeValue: 'DISABLED' }],
+        const response = await write.send(
+          new InvokeCommand({
+            FunctionName: config.disableFunctionArn,
+            Payload: new TextEncoder().encode(JSON.stringify({ userId: account.id })),
           }),
         )
+        if (response.FunctionError || !response.Payload) throw new Error('function failed')
+        status = (JSON.parse(new TextDecoder().decode(response.Payload)) as { status?: unknown }).status
       } catch (error) {
         const name = (error as { name?: string }).name
-        if (name === 'ResourceNotFoundException') return 'absent'
         if (name === 'AccessDeniedException')
           throw new ExecutorFailure('key_refused', 'A AWS recusou a permissão de escrita da Colmeia.')
         throw new ExecutorFailure('remove_failed', 'A AWS não desativou a conta.')
       }
-      return 'removed'
+      if (status === 'removed') return 'removed'
+      if (status === 'absent') return 'absent'
+      if (status === 'refused')
+        throw new ExecutorFailure(
+          'protected_account',
+          'Esta conta é de administrador da AWS, e a saída dela é feita à mão.',
+        )
+      throw new ExecutorFailure('remove_failed', 'A AWS não desativou a conta.')
     },
   }
 }

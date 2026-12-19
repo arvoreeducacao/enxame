@@ -13,8 +13,8 @@ import {
   internalUsersConfigOf,
 } from './internal-users.js'
 import { type MetabaseReaderConfig, metabaseConfigOf } from './metabase.js'
-import { type RevokeSystem, revokeConfigOf } from './revoke-config.js'
 import { type PostHogReaderConfig, posthogConfigOf } from './posthog.js'
+import { type RevokeSystem, revokeConfigOf } from './revoke-config.js'
 import { type SentryReaderConfig, sentryConfigOf } from './sentry.js'
 
 export type AccountsConfig = {
@@ -30,7 +30,7 @@ export type AccountsConfig = {
   hubspot: HubSpotReaderConfig | null
   cloudflare: CloudflareReaderConfig | null
   internal: Partial<Record<InternalUserSystem, InternalUsersConfig>>
-  revoke: { systems: RevokeSystem[]; awsRoleArn: string | null; cloudflareToken: string | null }
+  revoke: { systems: RevokeSystem[]; awsDisableFunctionArn: string | null; cloudflareToken: string | null }
   intervalMs: number
 }
 
